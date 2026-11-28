@@ -1,33 +1,34 @@
-const CACHE = 'arcade-v2';
-const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE = 'arcade-v3';
+const HOME = new URL('./index.html', self.registration.scope).href;
 self.addEventListener('install', event => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    await cache.addAll(FILES.map(url => new Request(url, {cache: 'reload'})));
-    await self.skipWaiting();
-  })());
+  event.waitUntil(self.skipWaiting());
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) {
-      if (key.startsWith('arcade-v') && key !== CACHE) await caches.delete(key);
-    }
     await self.clients.claim();
   })());
 });
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET' || !req.url.startsWith(self.registration.scope)) return;
+  if (req.mode !== 'navigate') return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const response = await fetch(req, {cache: 'no-store'});
-      if (response.ok) {
-        try { await cache.put(req.mode === 'navigate' ? new URL('./index.html', self.registration.scope).href : req, response.clone()); } catch (_) {}
-      }
+      const url = new URL(HOME);
+      url.searchParams.set('_fresh', Date.now().toString());
+      const response = await fetch(url.href, {cache:'no-store'});
+      if (!response.ok) throw new Error('Game unavailable');
+      try {
+        await cache.put(HOME, response.clone());
+        for (const key of await caches.keys()) {
+          if (key.startsWith('arcade-v') && key !== CACHE) await caches.delete(key);
+        }
+      } catch (_) {}
       return response;
     } catch (_) {
-      return (await cache.match(req.mode === 'navigate' ? new URL('./index.html', self.registration.scope).href : req)) || Response.error();
+      const saved = await cache.match(HOME) || await caches.match(HOME) || await caches.match(self.registration.scope);
+      return saved || new Response('Connect to the internet to load the game.', {status:503, headers:{'Content-Type':'text/plain'}});
     }
   })());
 });
